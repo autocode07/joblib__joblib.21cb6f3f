@@ -678,7 +678,7 @@ class MemorizedFunc(Logger):
         if self._verbose > 0:
             _, name = get_func_name(self.func)
             msg = '%s - %s' % (name, format_time(duration))
-            print(max(0, (80 - len(msg))) * '_' + msg)
+            print(max(0, (80 - len(msg))) + msg)
         return output, metadata
 
     # Make public
