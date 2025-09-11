@@ -26,8 +26,12 @@ class _ConsistentSet(object):
     """ Class used to ensure the hash of Sets is preserved
         whatever the order of its items.
     """
+
     def __init__(self, set_sequence):
-        self._sequence = sorted(set_sequence)
+        """TODO: Implement this function"""
+        # Convert the set to a sorted tuple to ensure consistent ordering
+        # This makes the hash deterministic regardless of the original set's internal ordering
+        self._sorted_items = tuple(sorted(set_sequence))
 
 
 class _MyHash(object):
