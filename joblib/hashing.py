@@ -34,6 +34,7 @@ class _MyHash(object):
     """ Class used to hash objects that won't normally pickle """
 
     def __init__(self, *args):
+        """TODO: Implement this function"""
         self.args = args
 
 
