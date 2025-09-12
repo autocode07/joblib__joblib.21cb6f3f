@@ -208,10 +208,6 @@ class NumpyPickler(Pickler):
         self._filenames = [filename, ]
         self.cache_size = cache_size
         self.compress = compress
-        if not self.compress:
-            self.file = open(filename, 'wb')
-        else:
-            self.file = BytesIO()
         # Count the number of npy files that we have created:
         self._npy_counter = 0
         highest_python_2_3_compatible_protocol = 2
