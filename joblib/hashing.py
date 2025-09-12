@@ -116,8 +116,11 @@ class Hasher(Pickler):
         Pickler._batch_setitems(self, iter(sorted(items)))
 
     def save_set(self, set_items):
-        # forces order of items in Set to ensure consistent hash
-        Pickler.save(self, _ConsistentSet(set_items))
+        """TODO: Implement this function"""
+        # Convert the set to a _ConsistentSet to ensure deterministic ordering
+        # This is necessary because sets are unordered and we need consistent hashing
+        consistent_set = _ConsistentSet(set_items)
+        Pickler.save(self, consistent_set)
 
     dispatch[type(set())] = save_set
 
