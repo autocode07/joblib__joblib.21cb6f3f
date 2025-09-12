@@ -26,14 +26,19 @@ class _ConsistentSet(object):
     """ Class used to ensure the hash of Sets is preserved
         whatever the order of its items.
     """
+
     def __init__(self, set_sequence):
-        self._sequence = sorted(set_sequence)
+        """TODO: Implement this function"""
+        # Convert the set to a sorted tuple to ensure consistent ordering
+        # This makes the hash deterministic regardless of the original set's internal ordering
+        self._sorted_items = tuple(sorted(set_sequence))
 
 
 class _MyHash(object):
     """ Class used to hash objects that won't normally pickle """
 
     def __init__(self, *args):
+        """TODO: Implement this function"""
         self.args = args
 
 
@@ -116,8 +121,11 @@ class Hasher(Pickler):
         Pickler._batch_setitems(self, iter(sorted(items)))
 
     def save_set(self, set_items):
-        # forces order of items in Set to ensure consistent hash
-        Pickler.save(self, _ConsistentSet(set_items))
+        """TODO: Implement this function"""
+        # Convert the set to a _ConsistentSet to ensure deterministic ordering
+        # This is necessary because sets are unordered and we need consistent hashing
+        consistent_set = _ConsistentSet(set_items)
+        Pickler.save(self, consistent_set)
 
     dispatch[type(set())] = save_set
 
