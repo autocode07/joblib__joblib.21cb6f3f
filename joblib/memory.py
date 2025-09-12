@@ -84,7 +84,6 @@ def _cache_key_to_dir(cachedir, func, argument_hash):
 
     func can be a function or a string as returned by _get_func_fullname().
     """
-    parts = [cachedir]
     if isinstance(func, _basestring):
         parts.append(func)
     else:
