@@ -49,10 +49,10 @@ class UploadDoc(upload):
         self.upload_file = None
 
     def finalize_options(self):
+        """TODO: Implement this function"""
         upload.finalize_options(self)
         if self.upload_file is None:
-            self.upload_file = 'doc/documentation.zip'
-        self.announce('Using upload file %s' % self.upload_file)
+            raise ValueError("Must specify --upload-file")
 
     def upload(self, filename):
         content = open(filename, 'rb').read()

@@ -307,19 +307,23 @@ class NumpyUnpickler(Unpickler):
     dispatch = Unpickler.dispatch.copy()
 
     def __init__(self, filename, file_handle, mmap_mode=None):
-        self._filename = os.path.basename(filename)
-        self._dirname = os.path.dirname(filename)
+        """TODO: Implement this function"""
+        self._filename = filename
         self.mmap_mode = mmap_mode
-        self.file_handle = self._open_pickle(file_handle)
-        Unpickler.__init__(self, self.file_handle)
+        self._dirname = os.path.dirname(filename)
+    
+        # Import numpy
         try:
             import numpy as np
         except ImportError:
             np = None
         self.np = np
-
-        if PY3:
-            self.encoding = 'bytes'
+    
+        # Open the pickle file
+        self.file_handle = self._open_pickle(file_handle)
+    
+        # Initialize the parent Unpickler
+        Unpickler.__init__(self, self.file_handle)
 
     # Python 3.2 and 3.3 do not support encoding=bytes so I copied
     # _decode_string, load_string, load_binstring and
