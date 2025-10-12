@@ -811,6 +811,24 @@ class Memory(Logger):
             verbose: int, optional
                 Verbosity flag, controls the debug messages that are issued
                 as functions are evaluated.
+
+        bytes_limit: int | str, optional
+            Limit in bytes of the size of the cache. By default, the size of
+            the cache is unlimited. When reducing the size of the cache,
+            ``joblib`` keeps the most recently accessed items first. If a
+            str is passed, it is converted to a number of bytes using units
+            { K | M | G} for kilo, mega, giga.
+
+            **Note:** You need to call :meth:`joblib.Memory.reduce_size` to
+            actually reduce the cache size to be less than ``bytes_limit``.
+
+            **Note:** This argument has been deprecated. One should give the
+            value of ``bytes_limit`` directly in
+            :meth:`joblib.Memory.reduce_size`.
+
+        backend_options: dict, optional
+            Contains a dictionary of named parameters used to configure
+            the store backend.
         """
         # XXX: Bad explanation of the None value of cachedir
         Logger.__init__(self)
@@ -913,3 +931,74 @@ class Memory(Logger):
         cachedir = self.cachedir[:-7] if self.cachedir is not None else None
         return (self.__class__, (cachedir,
                 self.mmap_mode, self.compress, self._verbose))
+
+    def __init__(self, location=None, backend='local',
+                 mmap_mode=None, compress=False, verbose=1, bytes_limit=None,
+                 backend_options=None):
+        Logger.__init__(self)
+        self._verbose = verbose
+        self.mmap_mode = mmap_mode
+        self.timestamp = time.time()
+        if bytes_limit is not None:
+            warnings.warn(
+                "bytes_limit argument has been deprecated. It will be removed "
+                "in version 1.5. Please pass its value directly to "
+                "Memory.reduce_size.",
+                category=DeprecationWarning
+            )
+        self.bytes_limit = bytes_limit
+        self.backend = backend
+        self.compress = compress
+        if backend_options is None:
+            backend_options = {}
+        self.backend_options = backend_options
+        if compress and mmap_mode is not None:
+            warnings.warn('Compressed results cannot be memmapped',
+                          stacklevel=2)
+
+        if location is None:
+            self.store_backend = None
+        else:
+            if backend == 'local':
+                from .disk import FileSystemStoreBackend
+                self.store_backend = FileSystemStoreBackend()
+                self.store_backend.location = location
+                self.store_backend.compress = compress
+                self.store_backend.mmap_mode = mmap_mode
+                self.store_backend.verbose = verbose
+                for key, value in backend_options.items():
+                    setattr(self.store_backend, key, value)
+                self.store_backend.create_location()
+            else:
+                raise ValueError("Unknown backend %r" % backend)
+
+def reduce_size(self, bytes_limit=None, items_limit=None, age_limit=None):
+        """Delete cache items to free up some space.
+
+        Parameters
+        ----------
+        bytes_limit: int, optional
+            Maximum size of the cache in bytes. By default, the size of the
+            cache is unlimited. When reducing the size of the cache,
+            ``joblib`` keeps the most recently accessed items first.
+
+        items_limit: int, optional
+            Maximum number of items in the cache. By default, the number of
+            items in the cache is unlimited. When reducing the number of items
+            in the cache, ``joblib`` keeps the most recently accessed items
+            first.
+
+        age_limit: int, optional
+            Maximum age of items in the cache in seconds. By default, the age
+            of the cache, any items last accessed more than the given length of
+            time ago are deleted.
+        """
+        if bytes_limit is None:
+            bytes_limit = self.bytes_limit
+
+        if self.store_backend is None:
+            # No cached results, this function does nothing.
+            return
+
+        self.store_backend.reduce_store_size(bytes_limit, items_limit,
+                                             age_limit)
