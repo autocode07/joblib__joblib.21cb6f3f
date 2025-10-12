@@ -296,6 +296,12 @@ class NotMemorizedFunc(object):
         # Argument "warn" is for compatibility with MemorizedFunc.clear
         pass
 
+    def call(self, *args, **kwargs):
+        return self.func(*args, **kwargs)
+
+    def check_call_in_cache(self, *args, **kwargs):
+        return False
+
 
 ###############################################################################
 # class `MemorizedFunc`
@@ -397,64 +403,70 @@ class MemorizedFunc(Logger):
             doc = func.__doc__
         self.__doc__ = 'Memoized version of %s' % doc
 
-    def _cached_call(self, args, kwargs):
+    def _cached_call(self, args, kwargs, shelving):
         """Call wrapped function and cache result, or read cache if available.
 
         This function returns the wrapped function output and some metadata.
 
         Returns
         -------
-        output: value or tuple
-            what is returned by wrapped function
-
-        argument_hash: string
-            hash of function arguments
-
-        metadata: dict
-            some metadata about wrapped function call (see _persist_input())
+        Output of the wrapped function if shelving is false, or a
+        MemorizedResult reference to the value if shelving is true.
         """
-        # Compare the function code with the previous to see if the
-        # function code has changed
-        output_dir, argument_hash = self._get_output_dir(*args, **kwargs)
-        metadata = None
-        # FIXME: The statements below should be try/excepted
-        if not (self._check_previous_func_code(stacklevel=4) and
-                                 os.path.exists(output_dir)):
+        args_id = self._get_args_id(*args, **kwargs)
+        call_id = (self.func_id, args_id)
+
+        # Check if the function is not in the cache or if the cache is not
+        # valid anymore.
+        if not self._is_in_cache_and_valid(call_id):
+            # Compute the function and cache the result.
             if self._verbose > 10:
-                _, name = get_func_name(self.func)
-                self.warn('Computing func %s, argument hash %s in '
-                          'directory %s'
-                        % (name, argument_hash, output_dir))
-            out, metadata = self.call(*args, **kwargs)
-            if self.mmap_mode is not None:
-                # Memmap the output at the first call to be consistent with
-                # later calls
-                out = _load_output(output_dir, _get_func_fullname(self.func),
-                                   timestamp=self.timestamp,
-                                   mmap_mode=self.mmap_mode,
-                                   verbose=self._verbose)
-        else:
+                self._print_func_and_args(args, kwargs)
+            return self._call(call_id, args, kwargs, shelving)
+
+        # The function is in the cache and the cache is valid. We can load
+        # the cache.
+        if self._is_in_cache_and_valid(call_id):
+            if shelving:
+                return self._get_memorized_result(call_id)
+
             try:
-                t0 = time.time()
-                out = _load_output(output_dir, _get_func_fullname(self.func),
-                                   timestamp=self.timestamp,
-                                   metadata=metadata, mmap_mode=self.mmap_mode,
-                                   verbose=self._verbose)
+                start_time = time.time()
+                output = self._load_item(call_id)
                 if self._verbose > 4:
-                    t = time.time() - t0
-                    _, name = get_func_name(self.func)
-                    msg = '%s cache loaded - %s' % (name, format_time(t))
-                    print(max(0, (80 - len(msg))) * '_' + msg)
+                    self._print_duration(time.time() - start_time,
+                                         context='cache loaded ')
+                return output
             except Exception:
                 # XXX: Should use an exception logger
-                self.warn('Exception while loading results for '
-                          '(args=%s, kwargs=%s)\n %s' %
-                          (args, kwargs, traceback.format_exc()))
+                _, signature = format_signature(self.func, *args, **kwargs)
+                self.warn(f'Exception while loading results for '
+                          f'{signature}\n {traceback.format_exc()}')
 
-                shutil.rmtree(output_dir, ignore_errors=True)
-                out, metadata = self.call(*args, **kwargs)
-                argument_hash = None
-        return (out, argument_hash, metadata)
+                location = self._get_item_location(call_id)
+                self.warn(
+                    f"Clearing cache entry {location}"
+                )
+                self.clear(call_id)
+
+        return self._call(call_id, args, kwargs, shelving)
+
+    @property
+    def func_id(self):
+        """Identifier of the wrapped function.
+
+        This identifier is unique to a function and is built from the
+        function code and the path to the file in which it is defined.
+        """
+        return _get_func_fullname(self.func)
+
+    def _get_args_id(self, *args, **kwargs):
+        """Return an identifier of the arguments passed to the wrapped
+        function.
+        """
+        return hashing.hash(filter_args(self.func, self.ignore,
+                                         args, kwargs),
+                             coerce_mmap=(self.mmap_mode is not None))
 
     def call_and_shelve(self, *args, **kwargs):
         """Call wrapped function, cache result and return a reference.
@@ -469,16 +481,18 @@ class MemorizedFunc(Logger):
         cached_result: MemorizedResult or NotMemorizedResult
             reference to the value returned by the wrapped function. The
             class "NotMemorizedResult" is used when there is no cache
-            activated (e.g. cachedir=None in Memory).
+            activated (e.g. location=None in Memory).
         """
-        _, argument_hash, metadata = self._cached_call(args, kwargs)
-
-        return MemorizedResult(self.cachedir, self.func, argument_hash,
-            metadata=metadata, verbose=self._verbose - 1,
-            timestamp=self.timestamp)
+        return self._cached_call(args, kwargs, shelving=True)
 
     def __call__(self, *args, **kwargs):
-        return self._cached_call(args, kwargs)[0]
+        return self._cached_call(args, kwargs, shelving=False)
+
+    def __getstate__(self):
+        # Make sure self.func's source is introspected prior to being pickled -
+        # this is needed for the cache to work correctly.
+        self._get_func_code(self.func)
+        return self.__dict__
 
     def __reduce__(self):
         """ We don't store the timestamp when pickling, to avoid the hash
@@ -665,36 +679,39 @@ class MemorizedFunc(Logger):
     def call(self, *args, **kwargs):
         """ Force the execution of the function with the given arguments and
             persist the output values.
+
+        Returns
+        -------
+        output : object
+            The output of the function call.
         """
+        call_id = (self.func_id, self._get_args_id(*args, **kwargs))
+
+        return self._call(call_id, args, kwargs)
+
+    def _call(self, call_id, args, kwargs, shelving=False):
+        self._before_call(args, kwargs)
         start_time = time.time()
-        output_dir, _ = self._get_output_dir(*args, **kwargs)
-        if self._verbose > 0:
-            print(format_call(self.func, args, kwargs))
         output = self.func(*args, **kwargs)
-        self._persist_output(output, output_dir)
+        return self._after_call(call_id, args, kwargs, shelving,
+                                output, start_time)
+
+    def _after_call(self, call_id, args, kwargs, shelving, output, start_time):
         duration = time.time() - start_time
-        metadata = self._persist_input(output_dir, duration, args, kwargs)
-
+        self._persist_output(output, call_id)
         if self._verbose > 0:
-            _, name = get_func_name(self.func)
-            msg = '%s - %s' % (name, format_time(duration))
-            print(max(0, (80 - len(msg))) * '_' + msg)
-        return output, metadata
+            self._print_duration(duration)
+        metadata = self._persist_input(duration, call_id, args, kwargs)
+        if shelving:
+            return self._get_memorized_result(call_id, metadata)
 
-    # Make public
-    def _persist_output(self, output, dir):
-        """ Persist the given output tuple in the directory.
-        """
-        try:
-            mkdirp(dir)
-            filename = os.path.join(dir, 'output.pkl')
-            numpy_pickle.dump(output, filename, compress=self.compress)
-            if self._verbose > 10:
-                print('Persisting in %s' % dir)
-        except OSError:
-            " Race condition in the creation of the directory "
+        if self.mmap_mode is not None:
+            # Memmap the output at the first call to be consistent with
+            # later calls
+            output = self._load_item(call_id, metadata)
+        return output
 
-    def _persist_input(self, output_dir, duration, args, kwargs,
+    def _persist_input(self, duration, call_id, args, kwargs,
                        this_duration_limit=0.5):
         """ Save a small summary of the call using json format in the
             output directory.
@@ -748,6 +765,19 @@ class MemorizedFunc(Logger):
                           % this_duration, stacklevel=5)
         return metadata
 
+    # Make public
+    def _persist_output(self, output, dir):
+        """ Persist the given output tuple in the directory.
+        """
+        try:
+            mkdirp(dir)
+            filename = os.path.join(dir, 'output.pkl')
+            numpy_pickle.dump(output, filename, compress=self.compress)
+            if self._verbose > 10:
+                print('Persisting in %s' % dir)
+        except OSError:
+            " Race condition in the creation of the directory "
+
     def load_output(self, output_dir):
         """ Read the results of a previous calculation from the directory
             it was cached in.
@@ -773,6 +803,30 @@ class MemorizedFunc(Logger):
                     self.func,
                     repr(self.cachedir),
                     )
+
+
+###############################################################################
+# class `AsyncMemorizedFunc`
+###############################################################################
+class AsyncMemorizedFunc(MemorizedFunc):
+    async def __call__(self, *args, **kwargs):
+        out = super().__call__(*args, **kwargs)
+        return await out if asyncio.iscoroutine(out) else out
+
+    async def call_and_shelve(self, *args, **kwargs):
+        out = super().call_and_shelve(*args, **kwargs)
+        return await out if asyncio.iscoroutine(out) else out
+
+    async def call(self, *args, **kwargs):
+        out = super().call(*args, **kwargs)
+        return await out if asyncio.iscoroutine(out) else out
+
+    async def _call(self, call_id, args, kwargs, shelving=False):
+        self._before_call(args, kwargs)
+        start_time = time.time()
+        output = await self.func(*args, **kwargs)
+        return self._after_call(call_id, args, kwargs, shelving,
+                                output, start_time)
 
 
 ###############################################################################
