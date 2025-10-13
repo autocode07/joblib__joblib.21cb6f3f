@@ -374,7 +374,6 @@ class MemorizedFunc(Logger):
 
         self._verbose = verbose
         self.cachedir = cachedir
-        self.compress = compress
         if compress and self.mmap_mode is not None:
             warnings.warn('Compressed results cannot be memmapped',
                           stacklevel=2)
@@ -387,7 +386,6 @@ class MemorizedFunc(Logger):
         except:
             " Objects like ufunc don't like that "
         if inspect.isfunction(func):
-            doc = pydoc.TextDoc().document(func)
             # Remove blank line
             doc = doc.replace('\n', '\n\n', 1)
             # Strip backspace-overprints for compatibility with autodoc
