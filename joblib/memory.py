@@ -493,11 +493,6 @@ class MemorizedFunc(Logger):
                       "future version of joblib.", DeprecationWarning)
         return format_signature(self.func, *args, **kwargs)
 
-    def format_call(self, *args, **kwargs):
-        warnings.warn("MemorizedFunc.format_call will be removed in a "
-                      "future version of joblib.", DeprecationWarning)
-        return format_call(self.func, args, kwargs)
-
     #-------------------------------------------------------------------------
     # Private interface
     #-------------------------------------------------------------------------
@@ -680,19 +675,6 @@ class MemorizedFunc(Logger):
             msg = '%s - %s' % (name, format_time(duration))
             print(max(0, (80 - len(msg))) * '_' + msg)
         return output, metadata
-
-    # Make public
-    def _persist_output(self, output, dir):
-        """ Persist the given output tuple in the directory.
-        """
-        try:
-            mkdirp(dir)
-            filename = os.path.join(dir, 'output.pkl')
-            numpy_pickle.dump(output, filename, compress=self.compress)
-            if self._verbose > 10:
-                print('Persisting in %s' % dir)
-        except OSError:
-            " Race condition in the creation of the directory "
 
     def _persist_input(self, output_dir, duration, args, kwargs,
                        this_duration_limit=0.5):
