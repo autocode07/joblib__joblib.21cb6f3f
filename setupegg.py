@@ -72,6 +72,7 @@ class GenerateHelp(Command):
             "-o doc/generated/ doc/*.rst")
 
     def initialize_options(self):
+        """TODO: Implement this function"""
         pass
 
     def finalize_options(self):
