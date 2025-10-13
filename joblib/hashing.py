@@ -22,12 +22,9 @@ else:
     Pickler = pickle._Pickler
 
 
-class _ConsistentSet(object):
-    """ Class used to ensure the hash of Sets is preserved
-        whatever the order of its items.
-    """
-    def __init__(self, set_sequence):
-        self._sequence = sorted(set_sequence)
+def save_set(self, set_items):
+    # forces order of items in Set to ensure consistent hash
+    Pickler.save(self, _ConsistentSet(set_items))
 
 
 class _MyHash(object):
