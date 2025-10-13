@@ -909,7 +909,5 @@ class Memory(Logger):
             depending from it.
             In addition, when unpickling, we run the __init__
         """
-        # We need to remove 'joblib' from the end of cachedir
-        cachedir = self.cachedir[:-7] if self.cachedir is not None else None
-        return (self.__class__, (cachedir,
-                self.mmap_mode, self.compress, self._verbose))
+        """TODO: Implement this function"""
+        pass
